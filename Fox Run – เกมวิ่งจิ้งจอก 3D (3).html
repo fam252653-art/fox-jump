@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<title>Fox Run – จิ้งจอกจอมวิ่ง</title>
+<meta name="claude:search" content="เกมวิ่งไม่รู้จบแบบ 3D สไตล์ Low-poly ควบคุมหมาจิ้งจอกสีส้มสลับ 3 เลน กระโดดข้ามแท่นหนาม และเก็บเหรียญทอง เล่นได้ทั้งคีย์บอร์ดและปัดหน้าจอบนมือถือ คล้ายเกม Subway Surfers หรือ Temple Run สีสดใสบนท้องฟ้าสีฟ้า">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<style>
+:root{--ink:#4a2a12;--orange:#ff8a1f;--cream:#fff6e6;--gold:#ffd23f}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#8fd8ff;touch-action:none;overscroll-behavior:none;font-family:system-ui,"Noto Sans Thai","Sarabun",sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hud{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 12px);display:none;justify-content:space-between;padding:0 16px;pointer-events:none}
+.pill{background:rgba(255,246,230,.92);color:var(--ink);font-weight:800;font-size:clamp(16px,4.6vw,24px);padding:6px 16px;border-radius:999px;border:3px solid var(--ink)}
+.screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(120,200,255,.35);text-align:center}
+.card{background:var(--cream);color:var(--ink);border:4px solid var(--ink);border-radius:28px;padding:28px 30px;max-width:420px;width:100%;box-shadow:0 8px 0 var(--ink)}
+h1{margin:0 0 6px;font-size:clamp(34px,9vw,52px);line-height:1.1;font-weight:900;color:var(--orange);-webkit-text-stroke:2px var(--ink);paint-order:stroke fill}
+p{margin:6px 0 18px;line-height:1.5;font-size:15px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0 20px}
+.stat{background:#fff;border:3px solid var(--ink);border-radius:16px;padding:10px 6px;font-size:13px}
+.stat b{display:block;font-size:26px}
+button{font:inherit;font-weight:900;font-size:22px;color:#fff;background:var(--orange);border:4px solid var(--ink);border-radius:999px;padding:12px 44px;cursor:pointer;box-shadow:0 5px 0 var(--ink);touch-action:manipulation}
+button:active{transform:translateY(4px);box-shadow:0 1px 0 var(--ink)}
+button:focus-visible{outline:4px solid var(--gold);outline-offset:3px}
+#over{display:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><div class="pill">🪙 <span id="hc">0</span></div><div class="pill"><span id="hd">0</span> ม.</div></div>
+<div id="menu" class="screen"><div class="card">
+<h1>Fox Run</h1>
+<p>พาน้องจิ้งจอกวิ่งให้ไกลที่สุด เก็บเหรียญ และหลบแท่นหนาม</p>
+<p style="font-size:13px;opacity:.8">คีย์บอร์ด: ← → หรือ A D เปลี่ยนเลน · ↑ W หรือ Space กระโดด<br>มือถือ: ปัดซ้าย/ขวา เปลี่ยนเลน · ปัดขึ้น กระโดด</p>
+<button id="play">เล่น</button></div></div>
+<div id="over" class="screen"><div class="card">
+<h1>เกมจบ</h1>
+<div class="stats"><div class="stat"><b id="oc">0</b>เหรียญ</div><div class="stat"><b id="od">0</b>ระยะทาง (ม.)</div></div>
+<p style="margin-top:-6px">ระยะทางที่ดีที่สุด: <b id="ob">0</b> ม.</p>
+<button id="again">เล่นอีกครั้ง</button></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const LANE=2.2,L=20,N=9;
+const renderer=new THREE.WebGLRenderer({canvas:$('c'),antialias:true});
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x8fd8ff);
+scene.fog=new THREE.Fog(0x8fd8ff,45,130);
+const camera=new THREE.PerspectiveCamera(55,1,0.1,200);
+scene.add(new THREE.HemisphereLight(0xffffff,0x7ec850,0.85));
+const sun=new THREE.DirectionalLight(0xffffff,0.7);sun.position.set(-5,12,6);scene.add(sun);
+
+function resize(){
+  const w=innerWidth,h=innerHeight,a=w/h;
+  renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+  renderer.setSize(w,h);
+  camera.aspect=a;camera.fov=a<0.8?72:55;
+  camera.position.z=a<0.8?9.5:7.5;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize',resize);
+
+const mats={};
+const mat=c=>mats[c]||(mats[c]=new THREE.MeshLambertMaterial({color:c}));
+const box=(w,h,d,c)=>new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));
+const cone=(r,h,s,c)=>new THREE.Mesh(new THREE.ConeGeometry(r,h,s),mat(c));
+
+// ground (static) + clouds
+const grass=new THREE.Mesh(new THREE.PlaneGeometry(400,400),mat(0x7ed957));
+grass.rotation.x=-Math.PI/2;grass.position.set(0,-0.02,-120);scene.add(grass);
+for(let i=0;i<7;i++){
+  const c=new THREE.Mesh(new THREE.IcosahedronGeometry(1,0),new THREE.MeshLambertMaterial({color:0xffffff,fog:false}));
+  c.scale.set(5+Math.random()*4,2+Math.random()*1.5,2.5);
+  c.position.set((Math.random()-.5)*110,16+Math.random()*10,-70-Math.random()*50);
+  scene.add(c);
+}
+
+// checker texture
+const cv=document.createElement('canvas');cv.width=cv.height=64;
+const cx=cv.getContext('2d');
+cx.fillStyle='#b9793a';cx.fillRect(0,0,64,64);
+cx.fillStyle='#8f5a26';cx.fillRect(0,0,32,32);cx.fillRect(32,32,32,32);
+const tex=new THREE.CanvasTexture(cv);
+tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.repeat.set(2,5);
+tex.magFilter=THREE.NearestFilter;
+const pathMat=new THREE.MeshLambertMaterial({map:tex});
+
+// shared geometries
+const coinGeo=new THREE.CylinderGeometry(0.42,0.42,0.12,10);coinGeo.rotateX(Math.PI/2);
+const coinMat=new THREE.MeshLambertMaterial({color:0xffd23f,emissive:0x664400});
+const trunkGeo=new THREE.BoxGeometry(0.5,1.2,0.5),leafGeo=new THREE.ConeGeometry(1.3,2,6),leaf2Geo=new THREE.ConeGeometry(1,1.7,6);
+const baseGeo=new THREE.BoxGeometry(1.8,0.3,1.2),spikeGeo=new THREE.ConeGeometry(0.28,1,5);
+
+function makeTree(){
+  const g=new THREE.Group();
+  const t=new THREE.Mesh(trunkGeo,mat(0x8a5a2b));t.position.y=0.6;
+  const a=new THREE.Mesh(leafGeo,mat(0x2fae4f));a.position.y=2.1;
+  const b=new THREE.Mesh(leaf2Geo,mat(0x45c862));b.position.y=3.2;
+  g.add(t,a,b);return g;
+}
+function makeSpikes(){
+  const g=new THREE.Group();
+  const b=new THREE.Mesh(baseGeo,mat(0x6b6b7b));b.position.y=0.15;g.add(b);
+  [-0.55,0,0.55].forEach(x=>{
+    const s=new THREE.Mesh(spikeGeo,mat(0xff4d5e));s.position.set(x,0.75,0);g.add(s);
+  });
+  return g;
+}
+
+// segments
+const segs=[];
+for(let i=0;i<N;i++){
+  const g=new THREE.Group();
+  const p=new THREE.Mesh(new THREE.PlaneGeometry(7,L),pathMat);
+  p.rotation.x=-Math.PI/2;p.position.y=0.01;g.add(p);
+  [-3.65,3.65].forEach(x=>{const e=box(0.3,0.15,L,0xe8c48a);e.position.set(x,0.07,0);g.add(e)});
+  g.trees=[];for(let k=0;k<10;k++){const t=makeTree();g.add(t);g.trees.push(t)}
+  g.obs=[];for(let k=0;k<6;k++){
+    const o=makeSpikes();o.position.set((k%3-1)*LANE,0,k<3?-5:5);o.visible=false;g.add(o);g.obs.push(o);
+  }
+  g.coins=[];for(let k=0;k<5;k++){const c=new THREE.Mesh(coinGeo,coinMat);c.visible=false;g.add(c);g.coins.push(c)}
+  scene.add(g);segs.push(g);
+}
+function gen(s,safe){
+  s.trees.forEach((t,i)=>{
+    const side=i<5?-1:1;
+    t.position.set(side*(5.4+Math.random()*9),0,-9+(i%5)*4+Math.random()*2.5);
+    const sc=0.8+Math.random()*0.8;t.scale.setScalar(sc);t.rotation.y=Math.random()*6;
+  });
+  s.obs.forEach(o=>o.visible=false);s.coins.forEach(c=>c.visible=false);
+  const blocked=[false,false,false];
+  if(!safe){
+    for(let r=0;r<2;r++){
+      if(Math.random()<0.75){
+        const n=Math.random()<0.35?2:1;
+        const ls=[0,1,2].sort(()=>Math.random()-.5).slice(0,n);
+        ls.forEach(l=>{s.obs[r*3+l].visible=true;blocked[l]=true});
+      }
+    }
+  }
+  const free=[0,1,2].filter(l=>!blocked[l]);
+  if(free.length&&Math.random()<0.85){
+    const l=free[Math.floor(Math.random()*free.length)];
+    s.coins.forEach((c,i)=>{c.visible=true;c.position.set((l-1)*LANE,0.9,-8+i*4)});
+  }
+}
+
+// fox
+const fox=new THREE.Group(),body=new THREE.Group();fox.add(body);
+const OR=0xff8a1f,WH=0xfff4e6,DK=0x7a3b12;
+const add=(m,x,y,z)=>{m.position.set(x,y,z);body.add(m);return m};
+add(box(0.8,0.65,1.2,OR),0,0.85,0);
+add(box(0.5,0.35,0.15,WH),0,0.78,-0.62);
+add(box(0.75,0.6,0.65,OR),0,1.35,-0.75);
+const sn=add(cone(0.25,0.5,4,WH),0,1.25,-1.3);sn.rotation.x=-Math.PI/2;
+add(box(0.12,0.1,0.1,0x222222),0,1.28,-1.58);
+add(cone(0.18,0.45,4,OR),-0.25,1.8,-0.7);add(cone(0.18,0.45,4,OR),0.25,1.8,-0.7);
+add(box(0.1,0.12,0.06,0x222222),-0.2,1.45,-1.09);add(box(0.1,0.12,0.06,0x222222),0.2,1.45,-1.09);
+const tail=add(cone(0.3,0.9,5,OR),0,1.1,0.95);tail.rotation.x=1.15;
+const tip=add(cone(0.16,0.35,5,WH),0,1.38,1.45);tip.rotation.x=1.15;
+const legs=[];
+[[-0.28,-0.4,0],[0.28,-0.4,Math.PI],[-0.28,0.4,Math.PI],[0.28,0.4,0]].forEach(([x,z,ph])=>{
+  const p=new THREE.Group();p.position.set(x,0.52,z);
+  const m=box(0.2,0.52,0.22,DK);m.position.y=-0.26;p.add(m);p.ph=ph;body.add(p);legs.push(p);
+});
+scene.add(fox);
+
+// state
+let state='menu',speed=6,dist=0,coinCount=0,lane=1,vy=0,phase=0,dyingT=0,spawned=0,lastD=-1;
+let best=0;try{best=+localStorage.getItem('foxrun-best')||0}catch(e){}
+const hc=$('hc'),hd=$('hd');
+
+function reset(){
+  spawned=0;
+  segs.forEach((s,i)=>{s.position.z=20-i*L;gen(s,spawned++<4)});
+  lane=1;fox.position.set(0,0,0);fox.rotation.set(0,0,0);vy=0;dist=0;coinCount=0;lastD=-1;
+  hc.textContent='0';hd.textContent='0';
+}
+function start(){
+  reset();speed=12;state='play';dyingT=0;
+  $('menu').style.display='none';$('over').style.display='none';$('hud').style.display='flex';
+}
+function die(){
+  state='dying';dyingT=0;
+  if(dist>best){best=dist;try{localStorage.setItem('foxrun-best',String(Math.floor(best)))}catch(e){}}
+}
+function showOver(){
+  $('hud').style.display='none';
+  $('oc').textContent=coinCount;$('od').textContent=Math.floor(dist);$('ob').textContent=Math.floor(best);
+  $('over').style.display='flex';state='over';
+}
+function move(d){if(state!=='play')return;lane=Math.max(0,Math.min(2,lane+d))}
+function jump(){if(state==='play'&&fox.position.y<=0.01)vy=14}
+
+$('play').onclick=function(){this.blur();start()};
+$('again').onclick=function(){this.blur();start()};
+addEventListener('keydown',e=>{
+  const k=e.code;
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(k))e.preventDefault();
+  if(e.repeat)return;
+  if(state==='menu'||state==='over'){if(k==='Space'||k==='Enter')start();return}
+  if(k==='ArrowLeft'||k==='KeyA')move(-1);
+  else if(k==='ArrowRight'||k==='KeyD')move(1);
+  else if(k==='ArrowUp'||k==='KeyW'||k==='Space')jump();
+});
+let tx=null,ty=null;
+document.addEventListener('touchstart',e=>{const t=e.touches[0];tx=t.clientX;ty=t.clientY},{passive:true});
+document.addEventListener('touchmove',e=>{
+  e.preventDefault();
+  if(tx===null)return;
+  const t=e.touches[0],dx=t.clientX-tx,dy=t.clientY-ty;
+  if(Math.max(Math.abs(dx),Math.abs(dy))<28)return;
+  if(Math.abs(dx)>Math.abs(dy))move(dx>0?1:-1);else if(dy<0)jump();
+  tx=null;
+},{passive:false});
+document.addEventListener('touchend',()=>{tx=null});
+
+const clock=new THREE.Clock();
+function tick(){
+  requestAnimationFrame(tick);
+  const dt=Math.min(clock.getDelta(),0.05);
+  let sp=6;
+  if(state==='play'){speed=Math.min(32,speed+dt*0.2);sp=speed}
+  else if(state==='dying'){dyingT+=dt;sp=speed*Math.max(0,1-dyingT*2.2);if(dyingT>0.9)showOver()}
+  else if(state==='over')sp=0;
+
+  // world scroll + recycle
+  for(const s of segs){
+    s.position.z+=sp*dt;
+    if(s.position.z>30){s.position.z-=N*L;gen(s,false)}
+    for(const c of s.coins)if(c.visible)c.rotation.y+=dt*4;
+  }
+
+  // fox
+  const tgt=(lane-1)*LANE;
+  if(state==='play'||state==='menu'){
+    if(state==='play'){
+      dist+=sp*dt;
+      vy-=38*dt;fox.position.y+=vy*dt;
+      if(fox.position.y<=0){fox.position.y=0;vy=0}
+    }
+    fox.position.x+=(tgt-fox.position.x)*Math.min(1,dt*14);
+    fox.rotation.z=(fox.position.x-tgt)*0.18;
+    fox.rotation.y=(tgt-fox.position.x)*0.15;
+    const air=fox.position.y>0.02;
+    phase+=dt*(air?4:6+sp*0.5);
+    legs.forEach(l=>l.rotation.x=air?(l.ph?0.7:-0.7):Math.sin(phase+l.ph)*0.9);
+    body.position.y=air?0:Math.abs(Math.sin(phase))*0.08;
+    tail.rotation.z=Math.sin(phase*0.8)*0.25;
+    body.rotation.x=air?-vy*0.015:0;
+  } else if(state==='dying'){
+    fox.rotation.z+=dt*14;fox.position.y=Math.max(0,fox.position.y+(0.6*Math.sin(dyingT*5))*dt*4);
+  }
+
+  // collisions
+  if(state==='play'){
+    const fx=fox.position.x,fy=fox.position.y;
+    for(const s of segs){
+      if(Math.abs(s.position.z)>12)continue;
+      for(const o of s.obs){
+        if(!o.visible)continue;
+        if(Math.abs(s.position.z+o.position.z)<1.0&&Math.abs(o.position.x-fx)<0.9&&fy<0.7){die();break}
+      }
+      if(state!=='play')break;
+      for(const c of s.coins){
+        if(!c.visible)continue;
+        if(Math.abs(s.position.z+c.position.z)<1.0&&Math.abs(c.position.x-fx)<1.0&&fy<2.0){
+          c.visible=false;coinCount++;hc.textContent=coinCount;
+        }
+      }
+    }
+    const d=Math.floor(dist);if(d!==lastD){lastD=d;hd.textContent=d}
+  }
+
+  // camera
+  camera.position.x+=(fox.position.x*0.5-camera.position.x)*Math.min(1,dt*5);
+  camera.position.y=4.8;
+  camera.lookAt(camera.position.x*0.5,1.3,-8);
+  renderer.render(scene,camera);
+}
+resize();reset();tick();
+})();
+</script>
+</body>
+</html>
